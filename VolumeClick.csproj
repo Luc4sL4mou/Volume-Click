@@ -17,6 +17,13 @@
     <RollForward>LatestMajor</RollForward>
   </PropertyGroup>
 
+  <!-- Privacidade: o executável público não pode carregar o caminho da máquina de quem compilou
+       (o compilador grava "C:\Users\<usuario>\...\VolumeClick.pdb" dentro do .exe). -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <PathMap>$(MSBuildProjectDirectory)=/src/VolumeClick</PathMap>
+  </PropertyGroup>
+
   <ItemGroup>
     <!-- Evita nomes ambíguos (Application, Color...) entre WPF e WinForms. -->
     <Using Remove="System.Windows.Forms" />
