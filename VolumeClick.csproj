@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- WinExe = sem janela de console: o app roda só em segundo plano (para diagnóstico, rode o .exe com o argumento "console"). -->
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- WinForms só para o NotifyIcon (ícone da bandeja); o WPF não tem um nativo. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>VolumeClick</RootNamespace>
+    <AssemblyName>VolumeClick</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\VolumeClick.ico</ApplicationIcon>
+    <!-- Seu PC só tem o runtime WPF 10; permite rodar o app .NET 8 nele. O .exe final será self-contained. -->
+    <RollForward>LatestMajor</RollForward>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Evita nomes ambíguos (Application, Color...) entre WPF e WinForms. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Embutido no .exe: a bandeja carrega daqui o tamanho certo para o DPI da tela. -->
+    <Resource Include="Assets\VolumeClick.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
+
+</Project>

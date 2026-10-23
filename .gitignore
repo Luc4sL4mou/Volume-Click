@@ -1,0 +1,12 @@
+# Build
+bin/
+obj/
+publish/
+
+# Visual Studio / IDEs
+.vs/
+*.user
+*.suo
+
+# Artefatos de ferramentas locais (assistente de atualização do Visual Studio)
+.github/upgrades/
