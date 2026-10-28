@@ -11,6 +11,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>VolumeClick</RootNamespace>
     <AssemblyName>VolumeClick</AssemblyName>
+    <Version>1.0.1</Version>
+    <Product>Volume Click</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\VolumeClick.ico</ApplicationIcon>
     <!-- Seu PC só tem o runtime WPF 10; permite rodar o app .NET 8 nele. O .exe final será self-contained. -->
