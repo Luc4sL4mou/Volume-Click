@@ -22,7 +22,7 @@ public sealed class TrayIcon : IDisposable
         _autoStart.Click += (_, _) =>
         {
             try { AutoStart.Set(!_autoStart.Checked); }
-            catch (Exception ex) { Console.WriteLine($"[autostart] {ex.Message}"); }
+            catch (Exception ex) { Log.Write($"[autostart] {ex.Message}"); }
             _autoStart.Checked = AutoStart.IsEnabled();
         };
 

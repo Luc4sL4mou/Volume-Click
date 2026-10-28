@@ -181,6 +181,18 @@ dotnet publish -c Release -r win-x64 --self-contained true `
    - confira se o menu da bandeja está em **Ativado** e se o grupo (mouse ou teclado) está marcado nas Configurações.
 4. A mensagem `[hook] FALHOU ao instalar` mostra o erro do Windows ao instalar o hook.
 
+O app também mantém um log em `%AppData%\VolumeClick\volumeclick.log` (início, encerramento, troca de
+dispositivo de áudio, reinstalação de hooks e erros). Ele **nunca** registra as teclas digitadas.
+
+### Proteções contra travamentos
+
+- **Hook removido pelo Windows:** o Windows desinstala em silêncio um hook que demora a responder (PC sob carga,
+  volta da suspensão). Um vigia compara a última entrada do sistema com a última chamada dos hooks e os reinstala sozinho.
+- **Instância travada:** abrir o programa de novo pede à instância aberta para mostrar a janela. Se ela não responder
+  em 4 s, é encerrada e a nova assume o lugar, sem precisar do Gerenciador de Tarefas.
+- **Áudio do Windows:** o aviso de troca de dispositivo não bloqueia nada (regra da API do Windows), e o encerramento
+  não espera mais de 1,5 s pelo serviço de áudio.
+
 ## Estrutura do projeto
 
 ```

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using VolumeClick.Input;
+using VolumeClick.Services;
 
 namespace VolumeClick.Native;
 
@@ -13,7 +14,8 @@ namespace VolumeClick.Native;
 public sealed class InputHook : IDisposable
 {
     private const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14;
-    private const int WM_QUIT = 0x0012;
+    private const int WM_QUIT = 0x0012, WM_TIMER = 0x0113;
+    private const uint WatchdogMs = 3000;
     private const int WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105;
     private const int WM_MBUTTONDOWN = 0x0207, WM_MBUTTONUP = 0x0208, WM_MOUSEWHEEL = 0x020A;
     private const int WM_XBUTTONDOWN = 0x020B, WM_XBUTTONUP = 0x020C;
@@ -25,7 +27,11 @@ public sealed class InputHook : IDisposable
     private readonly HookProc _mouseProc, _keyProc;
     private Thread? _thread;
     private uint _threadId;
-    private IntPtr _mouseHook, _keyHook;
+    private IntPtr _mouseHook, _keyHook, _module;
+
+    // Vigia: último momento (GetTickCount) em que o Windows chamou um dos nossos hooks.
+    private int _lastCallbackTick;
+    private int _lastReinstallLogTick, _reinstallsSinceLog;
 
     private volatile Binding[] _bindings = Array.Empty<Binding>();
     private volatile bool _resetHeld;
@@ -72,18 +78,20 @@ public sealed class InputHook : IDisposable
         _thread = new Thread(() =>
         {
             _threadId = GetCurrentThreadId();
-            using var module = Process.GetCurrentProcess().MainModule!;
-            var handle = GetModuleHandle(module.ModuleName);
-            _mouseHook = SetWindowsHookEx(WH_MOUSE_LL, _mouseProc, handle, 0);
-            if (_mouseHook == IntPtr.Zero)
-                Console.WriteLine($"[hook] FALHOU ao instalar o hook de mouse. Erro Win32: {Marshal.GetLastWin32Error()}");
-            _keyHook = SetWindowsHookEx(WH_KEYBOARD_LL, _keyProc, handle, 0);
-            if (_keyHook == IntPtr.Zero)
-                Console.WriteLine($"[hook] FALHOU ao instalar o hook de teclado. Erro Win32: {Marshal.GetLastWin32Error()}");
+            using (var module = Process.GetCurrentProcess().MainModule!)
+                _module = GetModuleHandle(module.ModuleName);
+            InstallHooks();
+            Log.Write($"[hook] hooks instalados (thread {_threadId}).");
             ready.Set();
 
+            // Vigia: a cada 3 s confere se o Windows não removeu os hooks (veja CheckHooksAlive).
+            SetTimer(IntPtr.Zero, IntPtr.Zero, WatchdogMs, IntPtr.Zero);
+
             // Loop de mensagens: sem ele o Windows não entrega eventos aos hooks.
-            while (GetMessage(out _, IntPtr.Zero, 0, 0) > 0) { }
+            while (GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0)
+            {
+                if (msg.message == WM_TIMER) CheckHooksAlive();
+            }
 
             // Libera os hooks ao sair.
             if (_mouseHook != IntPtr.Zero) UnhookWindowsHookEx(_mouseHook);
@@ -94,10 +102,64 @@ public sealed class InputHook : IDisposable
         ready.Wait();
     }
 
+    // Instala os hooks novos ANTES de remover os antigos: não existe instante sem hook.
+    private void InstallHooks()
+    {
+        var mouse = SetWindowsHookEx(WH_MOUSE_LL, _mouseProc, _module, 0);
+        if (mouse == IntPtr.Zero)
+            Log.Write($"[hook] FALHOU ao instalar o hook de mouse. Erro Win32: {Marshal.GetLastWin32Error()}");
+        var key = SetWindowsHookEx(WH_KEYBOARD_LL, _keyProc, _module, 0);
+        if (key == IntPtr.Zero)
+            Log.Write($"[hook] FALHOU ao instalar o hook de teclado. Erro Win32: {Marshal.GetLastWin32Error()}");
+
+        if (mouse != IntPtr.Zero)
+        {
+            if (_mouseHook != IntPtr.Zero) UnhookWindowsHookEx(_mouseHook);
+            _mouseHook = mouse;
+        }
+        if (key != IntPtr.Zero)
+        {
+            if (_keyHook != IntPtr.Zero) UnhookWindowsHookEx(_keyHook);
+            _keyHook = key;
+        }
+        _lastCallbackTick = Environment.TickCount;
+    }
+
+    /// <summary>
+    /// O Windows remove um hook de baixo nível EM SILÊNCIO quando ele demora a responder (PC sob carga,
+    /// volta da suspensão...), e os atalhos param até reabrir o app. Aqui comparamos a última entrada
+    /// do sistema (GetLastInputInfo) com a última vez que nossos hooks foram chamados: se houve
+    /// mouse/teclado depois disso e ninguém nos chamou, os hooks foram removidos e são reinstalados.
+    /// (Na tela de bloqueio isso também dispara; reinstalar sem necessidade é inofensivo.)
+    /// </summary>
+    private void CheckHooksAlive()
+    {
+        var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+        if (!GetLastInputInfo(ref info)) return;
+        if (unchecked((int)info.dwTime - _lastCallbackTick) <= 1500) return;
+
+        // Se um botão/tecla estava pressionado quando o hook sumiu, o "soltar" se perdeu: solta agora.
+        foreach (var action in _held.Values)
+            if (action != null) Released?.Invoke(action.Value);
+        _held.Clear();
+
+        InstallHooks();
+
+        _reinstallsSinceLog++;
+        int now = Environment.TickCount;
+        if (unchecked(now - _lastReinstallLogTick) > 60_000) // no máximo 1 linha por minuto no log
+        {
+            Log.Write($"[hook] hooks reinstalados ({_reinstallsSinceLog}x): havia entrada do mouse/teclado sem os hooks serem chamados.");
+            _reinstallsSinceLog = 0;
+            _lastReinstallLogTick = now;
+        }
+    }
+
     // ---------------- callbacks do Windows ----------------
 
     private IntPtr MouseCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
+        _lastCallbackTick = Environment.TickCount; // prova de vida para o vigia
         if (nCode >= 0)
         {
             int msg = (int)wParam;
@@ -136,6 +198,7 @@ public sealed class InputHook : IDisposable
 
     private IntPtr KeyCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
+        _lastCallbackTick = Environment.TickCount; // prova de vida para o vigia
         if (nCode >= 0)
         {
             int msg = (int)wParam;
@@ -284,6 +347,15 @@ public sealed class InputHook : IDisposable
     private static extern bool PostThreadMessage(uint idThread, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetTimer(IntPtr hWnd, IntPtr nIDEvent, uint uElapse, IntPtr lpTimerFunc);
     [DllImport("kernel32.dll")]
     private static extern uint GetCurrentThreadId();
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]

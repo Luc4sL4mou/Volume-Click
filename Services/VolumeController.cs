@@ -13,19 +13,34 @@ public sealed class VolumeController : IDisposable, IMMNotificationClient
     private readonly object _lock = new();
     private MMDevice? _device;
 
+    // Marcada pelo Windows quando o dispositivo padrão muda. O aviso (IMMNotificationClient) só
+    // liga esta flag: a documentação proíbe esperar um lock ou liberar o dispositivo dentro dele,
+    // porque isso pode travar o serviço de áudio (e o app junto). A troca é feita na próxima mudança de volume.
+    private volatile bool _defaultChanged;
+
     /// <summary>Volume 0–100 depois de cada mudança.</summary>
     public event Action<int>? VolumeChanged;
 
     public VolumeController() => _enumerator.RegisterEndpointNotificationCallback(this);
 
-    // Cache do dispositivo; é invalidado em OnDefaultDeviceChanged.
-    private MMDevice Device() =>
-        _device ??= _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+    private MMDevice Device()
+    {
+        if (_defaultChanged)
+        {
+            _defaultChanged = false;
+            ResetDevice();
+            Log.Write("[volume] dispositivo de saída padrão mudou; usando o novo.");
+        }
+        return _device ??= _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+    }
 
+    /// <summary>Volume atual 0–100, ou -1 se não houver dispositivo de saída disponível.</summary>
     public int GetVolume()
     {
         lock (_lock)
-            return (int)Math.Round(Device().AudioEndpointVolume.MasterVolumeLevelScalar * 100);
+        {
+            return WithRetry(() => (int)Math.Round(Device().AudioEndpointVolume.MasterVolumeLevelScalar * 100));
+        }
     }
 
     /// <summary>Soma 'deltaPercent' ao volume (positivo ou negativo), limitando entre 0 e 100.</summary>
@@ -34,19 +49,34 @@ public sealed class VolumeController : IDisposable, IMMNotificationClient
         int result;
         lock (_lock)
         {
+            result = WithRetry(() => ApplyDelta(deltaPercent));
+        }
+        if (result >= 0) VolumeChanged?.Invoke(result);
+        return result;
+    }
+
+    // Tenta de novo com o dispositivo reaberto (ex.: fone USB removido). Se ainda falhar, registra
+    // e devolve -1 em vez de lançar: isto roda em threads de fundo, onde uma exceção derrubaria o app.
+    private int WithRetry(Func<int> action)
+    {
+        try
+        {
+            return action();
+        }
+        catch (Exception first)
+        {
+            ResetDevice();
             try
             {
-                result = ApplyDelta(deltaPercent);
+                return action();
             }
-            catch (Exception ex) // dispositivo pode ter sumido (ex.: fone USB removido)
+            catch (Exception ex)
             {
-                Console.WriteLine($"[volume] erro ({ex.Message}); reabrindo dispositivo padrão...");
+                Log.Write($"[volume] sem dispositivo de saída utilizável ({first.Message} / {ex.Message}).");
                 ResetDevice();
-                result = ApplyDelta(deltaPercent);
+                return -1;
             }
         }
-        VolumeChanged?.Invoke(result);
-        return result;
     }
 
     private int ApplyDelta(int delta)
@@ -61,16 +91,14 @@ public sealed class VolumeController : IDisposable, IMMNotificationClient
 
     private void ResetDevice()
     {
-        _device?.Dispose();
+        try { _device?.Dispose(); } catch { /* dispositivo já sumiu */ }
         _device = null;
     }
 
-    // --- IMMNotificationClient: avisos do Windows (chegam em thread própria do COM) ---
+    // --- IMMNotificationClient: avisos do Windows (thread do serviço de áudio; NÃO bloquear aqui) ---
     public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId)
     {
-        if (flow != DataFlow.Render) return;
-        lock (_lock) ResetDevice();
-        Console.WriteLine("[volume] dispositivo de saída padrão mudou; acompanhando o novo.");
+        if (flow == DataFlow.Render) _defaultChanged = true;
     }
     public void OnDeviceStateChanged(string deviceId, DeviceState newState) { }
     public void OnDeviceAdded(string pwstrDeviceId) { }
@@ -79,7 +107,7 @@ public sealed class VolumeController : IDisposable, IMMNotificationClient
 
     public void Dispose()
     {
-        _enumerator.UnregisterEndpointNotificationCallback(this);
+        try { _enumerator.UnregisterEndpointNotificationCallback(this); } catch { }
         lock (_lock) ResetDevice();
         _enumerator.Dispose();
     }

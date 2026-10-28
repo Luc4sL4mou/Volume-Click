@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -14,10 +15,13 @@ namespace VolumeClick;
 public partial class App : Application
 {
     private const string MutexName = "VolumeClick.SingleInstance";
-    private const string ShowEventName = "VolumeClick.ShowSettings";
+    // "Abra a janela" e "abri" entre execuções. Semáforos (e não eventos) para não perder pedidos
+    // quando o programa é aberto várias vezes seguidas: cada pedido conta como um.
+    private const string ShowRequestName = "VolumeClick.ShowRequest";
+    private const string ShowAckName = "VolumeClick.ShowAck";
 
     private Mutex? _singleInstance;
-    private EventWaitHandle? _showEvent;
+    private Semaphore? _showRequest, _showAck;
     private InputHook? _hook;
     private VolumeController? _volume;
     private ButtonRepeater? _repeater;
@@ -34,34 +38,25 @@ public partial class App : Application
 
         bool background = HasArg(e, "background"); // usado pelo "Iniciar com o Windows": abre só na bandeja
 
-        // Instância única: o 1º processo cria o mutex; os seguintes encontram-no pronto.
-        bool isFirst;
-        try
-        {
-            _singleInstance = new Mutex(true, MutexName, out isFirst);
-        }
-        catch (UnauthorizedAccessException)
-        {
-            // O mutex existe mas pertence a uma instância ELEVADA (administrador): já há outra rodando.
-            _singleInstance = null;
-            isFirst = false;
-        }
-        if (!isFirst)
-        {
-            _singleInstance?.Dispose();
-            _singleInstance = null;
-            if (!background) SignalRunningInstance(); // clicou no .exe de novo: pede à instância da bandeja para abrir a janela
-            Shutdown();
-            return;
-        }
-        StartShowListener();
-
         // Diagnóstico: "VolumeClick.exe console" abre um console mostrando a entrada detectada.
         if (HasArg(e, "console"))
         {
             AllocConsole();
             Console.CancelKeyPress += (_, a) => { a.Cancel = true; Dispatcher.Invoke(Shutdown); };
         }
+
+        // Rede de proteção: um erro inesperado vai para o log em vez de derrubar o app em silêncio.
+        DispatcherUnhandledException += (_, a) => { Log.Write($"[erro] {a.Exception}"); a.Handled = true; };
+        AppDomain.CurrentDomain.UnhandledException += (_, a) => Log.Write($"[erro fatal] {a.ExceptionObject}");
+        TaskScheduler.UnobservedTaskException += (_, a) => { Log.Write($"[erro] {a.Exception}"); a.SetObserved(); };
+
+        if (!AcquireSingleInstance(background))
+        {
+            Shutdown();
+            return;
+        }
+        Log.Write($"Volume Click iniciado{(background ? " (com o Windows, na bandeja)" : "")}.");
+        StartShowListener();
 
         try { AutoStart.UpgradeIfNeeded(); } catch { /* sem permissão no registro: ignora */ }
 
@@ -81,6 +76,7 @@ public partial class App : Application
         _hook = new InputHook();
         _hook.Pressed += b =>
         {
+            // Só no console de diagnóstico (nunca no arquivo de log).
             Console.WriteLine($"[input] {b.Trigger.Describe()} -> {(b.Action == VolumeAction.Up ? "aumentar" : "diminuir")}");
             _repeater!.Press(Direction(b.Action));
         };
@@ -107,45 +103,121 @@ public partial class App : Application
 
     private static int Direction(VolumeAction a) => a == VolumeAction.Up ? +1 : -1;
 
-    // ---- "Clicar no .exe de novo abre a janela da instância que já está na bandeja" ----
+    // ---------------- instância única ----------------
 
-    // Instância principal: fica esperando um sinal (evento nomeado) das próximas execuções.
-    private void StartShowListener()
+    /// <summary>
+    /// true = esta execução é a instância principal. Se já houver outra, pede para ela abrir a janela;
+    /// se ela NÃO responder (travada), encerra a travada e assume o lugar dela.
+    /// </summary>
+    private bool AcquireSingleInstance(bool background)
     {
-        try
-        {
-            // Libera o evento para qualquer usuário logado: assim uma cópia comum consegue
-            // acordar uma instância rodando como administrador.
-            var security = new EventWaitHandleSecurity();
-            security.AddAccessRule(new EventWaitHandleAccessRule(
-                new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null),
-                EventWaitHandleRights.Synchronize | EventWaitHandleRights.Modify,
-                AccessControlType.Allow));
-            _showEvent = EventWaitHandleAcl.Create(false, EventResetMode.AutoReset, ShowEventName, out _, security);
+        if (TryTakeMutex(0)) return true;
 
-            var evt = _showEvent;
-            new Thread(() =>
-            {
-                while (evt.WaitOne())
-                    Dispatcher.BeginInvoke(OpenSettings);
-            }) { IsBackground = true, Name = "ShowSettingsListener" }.Start();
-        }
-        catch (Exception ex) { Console.WriteLine($"[app] não consegui criar o evento de abrir janela: {ex.Message}"); }
+        if (background) return false;                 // iniciando com o Windows: não mexe na que já está aberta
+        if (AskRunningInstanceToShow()) return false; // ela respondeu e abriu a janela: tudo certo
+
+        Log.Write("[app] a instância aberta não respondeu em 4 s; encerrando-a para abrir uma nova.");
+        if (!KillOtherInstances()) return false;
+        return TryTakeMutex(3000);
     }
 
-    // Segunda execução: avisa a primeira e sai.
-    private static void SignalRunningInstance()
+    private bool TryTakeMutex(int waitMs)
+    {
+        Mutex m;
+        try { m = new Mutex(false, MutexName); }
+        catch (UnauthorizedAccessException) { return false; } // pertence a uma instância elevada (administrador)
+
+        bool owned;
+        try { owned = m.WaitOne(waitMs); }
+        catch (AbandonedMutexException) { owned = true; }   // o dono anterior morreu sem liberar: agora é nosso
+
+        if (owned) { _singleInstance = m; return true; }
+        m.Dispose();
+        return false;
+    }
+
+    // Segunda execução: pede à principal para abrir a janela e espera ela confirmar.
+    private static bool AskRunningInstanceToShow()
     {
         try
         {
             AllowSetForegroundWindow(-1); // ASFW_ANY: deixa a outra instância trazer a janela para frente
-            using var evt = EventWaitHandleAcl.OpenExisting(ShowEventName, EventWaitHandleRights.Modify);
-            evt.Set();
+            using var request = SemaphoreAcl.OpenExisting(ShowRequestName, SemaphoreRights.Modify | SemaphoreRights.Synchronize);
+            using var ack = SemaphoreAcl.OpenExisting(ShowAckName, SemaphoreRights.Modify | SemaphoreRights.Synchronize);
+            request.Release();
+            return ack.WaitOne(4000);
         }
-        catch { /* a outra instância ainda está iniciando: sem problema */ }
+        catch
+        {
+            // A outra ainda está iniciando (ou é uma versão antiga sem esses semáforos): não interfere.
+            return true;
+        }
     }
 
-    // ---- demais ----
+    private static bool KillOtherInstances()
+    {
+        bool ok = true;
+        foreach (var p in Process.GetProcessesByName("VolumeClick"))
+        {
+            using (p)
+            {
+                if (p.Id == Environment.ProcessId) continue;
+                try
+                {
+                    p.Kill();
+                    p.WaitForExit(3000);
+                    Log.Write($"[app] instância travada (PID {p.Id}) encerrada.");
+                }
+                catch (Exception ex)
+                {
+                    ok = false;
+                    Log.Write($"[app] não consegui encerrar a instância PID {p.Id}: {ex.Message}");
+                }
+            }
+        }
+        if (!ok)
+        {
+            MessageBox.Show(
+                "Há uma cópia do Volume Click rodando como administrador que não está respondendo.\n\n" +
+                "Feche-a pelo Gerenciador de Tarefas e abra o programa de novo.",
+                "Volume Click", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        return ok;
+    }
+
+    // Instância principal: atende cada pedido de "abrir a janela" e confirma (só depois que a interface respondeu).
+    private void StartShowListener()
+    {
+        try
+        {
+            // Libera os semáforos para qualquer usuário logado: assim uma cópia comum consegue
+            // falar com uma instância rodando como administrador.
+            var security = new SemaphoreSecurity();
+            security.AddAccessRule(new SemaphoreAccessRule(
+                new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null),
+                SemaphoreRights.Synchronize | SemaphoreRights.Modify,
+                AccessControlType.Allow));
+            _showRequest = SemaphoreAcl.Create(0, int.MaxValue, ShowRequestName, out _, security);
+            _showAck = SemaphoreAcl.Create(0, int.MaxValue, ShowAckName, out _, security);
+
+            var request = _showRequest;
+            var ack = _showAck;
+            new Thread(() =>
+            {
+                while (request.WaitOne())
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        try { OpenSettings(); }
+                        finally { ack.Release(); } // a interface está viva: confirma
+                    });
+                }
+            }) { IsBackground = true, Name = "ShowSettingsListener" }.Start();
+        }
+        catch (Exception ex) { Log.Write($"[app] não consegui criar os semáforos de abrir janela: {ex.Message}"); }
+    }
+
+    // ---------------- demais ----------------
 
     private void SetEnabled(bool enabled)
     {
@@ -162,7 +234,8 @@ public partial class App : Application
         {
             SettingsStore.Save(newSettings);
             ApplySettings(newSettings);
-            _overlay!.ShowVolume(_volume!.GetVolume()); // mostra a janelinha já com as novas opções
+            int v = _volume!.GetVolume();
+            if (v >= 0) _overlay!.ShowVolume(v); // mostra a janelinha já com as novas opções
         });
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.BringToFront();
@@ -180,13 +253,20 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        if (_singleInstance != null) Log.Write("Volume Click encerrando.");
         _tray?.Dispose();
         _repeater?.Dispose();
         _hook?.Dispose();   // desinstala os hooks globais
-        _volume?.Dispose();
-        _overlay?.Close();
-        _singleInstance?.ReleaseMutex();
+
+        // Libera a instância única cedo: se algo abaixo demorar, uma nova execução já pode abrir.
+        try { _singleInstance?.ReleaseMutex(); } catch { }
         _singleInstance?.Dispose();
+
+        // O serviço de áudio do Windows pode demorar a responder; isso nunca pode prender o processo aberto.
+        if (_volume != null && !Task.Run(_volume.Dispose).Wait(1500))
+            Log.Write("[app] o áudio do Windows não respondeu ao encerrar; saindo mesmo assim.");
+
+        _overlay?.Close();
         base.OnExit(e);
     }
 

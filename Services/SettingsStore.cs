@@ -123,7 +123,7 @@ public static class SettingsStore
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[config] não consegui ler o arquivo ({ex.Message}); usando padrões.");
+            Log.Write($"[config] não consegui ler o arquivo ({ex.Message}); usando padrões.");
         }
 
         var defaults = new AppSettings();
@@ -143,7 +143,7 @@ public static class SettingsStore
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[config] erro ao salvar: {ex.Message}");
+            Log.Write($"[config] erro ao salvar: {ex.Message}");
         }
     }
 }
