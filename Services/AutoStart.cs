@@ -1,3 +1,4 @@
+using System.IO;
 using Microsoft.Win32;
 
 namespace VolumeClick.Services;
@@ -28,9 +29,27 @@ public static class AutoStart
         else key.DeleteValue(ValueName, throwOnMissingValue: false);
     }
 
-    /// <summary>Atualiza uma entrada criada por versões antigas (sem --background).</summary>
+    /// <summary>
+    /// Atualiza uma entrada criada por versões antigas (sem --background) e repara a que aponta para
+    /// um .exe que não existe mais (programa movido de pasta): passa a apontar para este.
+    /// </summary>
     public static void UpgradeIfNeeded()
     {
-        if (IsEnabled() && CurrentValue() != Command) Set(true);
+        if (CurrentValue() is not { } v) return;
+        if (IsEnabled()) { if (v != Command) Set(true); return; }
+        if (!File.Exists(ExePathOf(v))) Set(true);
+    }
+
+    // "C:\pasta\VolumeClick.exe" --background  ->  C:\pasta\VolumeClick.exe
+    private static string ExePathOf(string command)
+    {
+        command = command.Trim();
+        if (command.StartsWith('"'))
+        {
+            int end = command.IndexOf('"', 1);
+            return end > 0 ? command[1..end] : command.Trim('"');
+        }
+        int space = command.IndexOf(' ');
+        return space > 0 ? command[..space] : command;
     }
 }

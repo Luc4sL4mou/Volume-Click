@@ -49,6 +49,15 @@ public partial class SettingsWindow : Window
             new KeyValuePair<OverlayPosition, string>(OverlayPosition.TopRight, "Em cima, direita"),
         };
 
+        // Trocar aqui já aplica (prévia); só fica gravado ao Salvar.
+        ThemeBox.ItemsSource = new[]
+        {
+            new KeyValuePair<bool, string>(true, "Escuro"),
+            new KeyValuePair<bool, string>(false, "Claro"),
+        };
+        ThemeBox.SelectedValue = _working.DarkMode;
+        Theme.Apply(this, _working.DarkMode);
+
         StepSlider.Value = Math.Min(_working.StepPercent, 10);
         DurationSlider.Value = Math.Clamp(_working.OverlayDisplayMs / 1000.0, 0.5, 6);
         PositionBox.SelectedValue = _working.OverlayPosition;
@@ -87,14 +96,15 @@ public partial class SettingsWindow : Window
         var text = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
         var box = new Border
         {
-            Background = Brushes.White,
-            BorderBrush = new SolidColorBrush(Color.FromRgb(0xCC, 0xCC, 0xCC)),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(4),
             Padding = new Thickness(10, 6, 10, 6),
             Margin = new Thickness(0, 0, 8, 0),
             Child = text,
         };
+        // Cores do tema (Theme.cs): acompanham a troca claro/escuro.
+        box.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush");
+        box.SetResourceReference(Border.BorderBrushProperty, "ControlBorderBrush");
         var button = new Button { Content = "Alterar", Height = 32 };
         var row = new ShortcutRow { Trigger = trigger, Default = def, Text = text };
         button.Click += (_, _) => StartCapture(row);
@@ -126,7 +136,12 @@ public partial class SettingsWindow : Window
     private void SetStatus(string text, bool error)
     {
         StatusText.Text = text;
-        StatusText.Foreground = error ? Brushes.Firebrick : new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x66));
+        StatusText.SetResourceReference(TextBlock.ForegroundProperty, error ? "ErrorBrush" : "SubtleTextBrush");
+    }
+
+    private void ThemeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ThemeBox.SelectedValue is bool dark) Theme.Apply(this, dark);
     }
 
     private void StartCapture(ShortcutRow row)
@@ -186,6 +201,7 @@ public partial class SettingsWindow : Window
         _working.StepPercent = (int)StepSlider.Value;
         _working.OverlayDisplayMs = (int)Math.Round(DurationSlider.Value * 1000);
         _working.OverlayPosition = (OverlayPosition)PositionBox.SelectedValue;
+        _working.DarkMode = ThemeBox.SelectedValue is not false;
         _working.MouseEnabled = MouseCheck.IsChecked == true;
         _working.KeyboardEnabled = KeyboardCheck.IsChecked == true;
         _working.MouseUp = _mouseUp.Trigger;

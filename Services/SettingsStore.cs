@@ -29,6 +29,9 @@ public sealed class AppSettings
     public int OverlayDisplayMs { get; set; } = 2000;
     public OverlayPosition OverlayPosition { get; set; } = OverlayPosition.BottomCenter;
 
+    /// <summary>Tema da janela de configurações (padrão: escuro).</summary>
+    public bool DarkMode { get; set; } = true;
+
     /// <summary>Segurando o botão: espera isto antes de começar a repetir...</summary>
     public int RepeatDelayMs { get; set; } = 400;
     /// <summary>...e depois repete a cada tanto.</summary>

@@ -59,6 +59,8 @@ Os atalhos de mouse e de teclado ficam ativos ao mesmo tempo, e você pode troc�
 - **Volume mestre do dispositivo de saída padrão**, acompanhando a troca de dispositivo (caixas, fones, HDMI...).
 - **Roda em segundo plano**, sem janela principal, com ícone na bandeja: Ativado/Pausado, Configurações,
   Iniciar com o Windows e Sair. Abrir o programa de novo traz a janela de Configurações.
+- **Tema escuro (padrão) ou claro** na janela de Configurações, incluindo a barra de título. A troca aparece na hora
+  como prévia e fica gravada ao Salvar.
 - **Uma instância por vez** e configurações em `%AppData%\VolumeClick\settings.json`.
 
 ## Como funciona
@@ -102,7 +104,7 @@ Clique com o botão direito no ícone da bandeja:
 |---|---|
 | **Ativado / Pausado** | liga ou desliga o controle (pausado, os botões e as teclas voltam ao normal) |
 | **Configurações** | abre a janela abaixo (também abre com duplo clique no ícone ou ao abrir o programa de novo) |
-| **Iniciar com o Windows** | marca ou desmarca a inicialização automática (sobe só na bandeja) |
+| **Iniciar com o Windows** | marca ou desmarca a inicialização automática (sobe só na bandeja). Se você mover o `.exe` de pasta, a entrada é corrigida sozinha na próxima vez que o app abrir |
 | **Sair** | encerra o app e libera os hooks |
 
 <p align="center">
@@ -148,6 +150,7 @@ Soluções:
 | `KeyboardUp` / `KeyboardDown` | `"Ctrl+OemPlus"` / `"Ctrl+OemMinus"` | mesmo formato |
 | `OverlayDisplayMs` | `2000` | 500 a 10000 |
 | `OverlayPosition` | `BottomCenter` | `TopCenter`, `Center`, `BottomLeft`, `BottomRight`, `TopLeft`, `TopRight` |
+| `DarkMode` | `true` | tema da janela de Configurações (`false` = claro) |
 | `RepeatDelayMs` | `400` | só no arquivo |
 | `RepeatIntervalMs` | `80` | só no arquivo |
 
@@ -160,7 +163,7 @@ Requisito: [.NET SDK](https://dotnet.microsoft.com/download) 8 ou mais novo.
 ```powershell
 dotnet run                  # compila e executa (ícone na bandeja)
 dotnet run -- console       # igual, mas abre um console mostrando cada atalho detectado e o volume
-.\publish.ps1               # gera publish\VolumeClick.exe (arquivo único, autossuficiente) e o atalho na área de trabalho
+.\publish.ps1               # gera o VolumeClick.exe (arquivo único, autossuficiente) na raiz e o atalho na área de trabalho
 ```
 
 O que o `publish.ps1` executa:
@@ -170,6 +173,9 @@ dotnet publish -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
   -p:EnableCompressionInSingleFile=true -o publish
 ```
+
+Depois copia `publish\VolumeClick.exe` para a raiz do projeto e cria o atalho **Volume Click** na área de trabalho
+apontando para ele (pasta de trabalho = raiz, ícone do próprio `.exe`).
 
 ## Diagnóstico: o atalho não funciona
 
@@ -209,6 +215,7 @@ Services/AutoStart          "Iniciar com o Windows" (HKCU\...\Run)
 Overlay/OverlayWindow       janelinha (NOACTIVATE + TOOLWINDOW + TRANSPARENT + Topmost)
 Tray/TrayIcon               ícone e menu da bandeja
 Settings/SettingsWindow     janela de configurações e captura de atalhos
+Settings/Theme.cs           tema claro/escuro da janela de configurações (cores e barra de título)
 Assets/                     logo e ícone (.ico de 16 a 256 px)
 docs/                       imagens e GIFs deste README
 publish.ps1                 gera o .exe único e o atalho

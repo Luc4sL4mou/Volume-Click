@@ -13,14 +13,15 @@ dotnet publish (Join-Path $root 'VolumeClick.csproj') -c Release -r win-x64 --se
     -o $out
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish falhou.' }
 
-$exe = Join-Path $out 'VolumeClick.exe'
+# Copia o .exe para a raiz do projeto: e o que o atalho (e o "Iniciar com o Windows") usam.
+$exe = Join-Path $root 'VolumeClick.exe'
+Copy-Item (Join-Path $out 'VolumeClick.exe') $exe -Force
+
 $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Volume Click.lnk'
 $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
 $s.TargetPath = $exe
-$s.WorkingDirectory = $out
-# Copia o .ico para ao lado do .exe e usa essa cópia no atalho (evita o cache de ícones do Windows mostrar o desenho antigo).
-Copy-Item (Join-Path $root 'Assets\VolumeClick.ico') (Join-Path $out 'VolumeClick.ico') -Force
-$s.IconLocation = (Join-Path $out 'VolumeClick.ico') + ',0'
+$s.WorkingDirectory = $root
+$s.IconLocation = "$exe,0"
 $s.Description = 'Volume Click'
 $s.Save()
 
