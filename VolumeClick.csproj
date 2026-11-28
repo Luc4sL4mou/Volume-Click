@@ -3,7 +3,7 @@
   <PropertyGroup>
     <!-- WinExe = sem janela de console: o app roda só em segundo plano (para diagnóstico, rode o .exe com o argumento "console"). -->
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <!-- WinForms só para o NotifyIcon (ícone da bandeja); o WPF não tem um nativo. -->
     <UseWindowsForms>true</UseWindowsForms>
@@ -11,12 +11,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>VolumeClick</RootNamespace>
     <AssemblyName>VolumeClick</AssemblyName>
-    <Version>1.0.1</Version>
+    <Version>1.1.0</Version>
     <Product>Volume Click</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\VolumeClick.ico</ApplicationIcon>
-    <!-- Seu PC só tem o runtime WPF 10; permite rodar o app .NET 8 nele. O .exe final será self-contained. -->
-    <RollForward>LatestMajor</RollForward>
+    <!-- Tema Fluent do WPF (usado no mixer) ainda é marcado como experimental. -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
 
   <!-- Privacidade: o executável público não pode carregar o caminho da máquina de quem compilou

@@ -30,6 +30,17 @@ public static class AutoStart
     }
 
     /// <summary>
+    /// O AudioRouter foi incorporado: herda o "Iniciar com o Windows" dele e remove a entrada antiga.
+    /// </summary>
+    public static void AdoptAudioRouter()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+        if (key?.GetValue("AudioRouter") is null) return;
+        if (CurrentValue() is null) Set(true);
+        key.DeleteValue("AudioRouter", throwOnMissingValue: false);
+    }
+
+    /// <summary>
     /// Atualiza uma entrada criada por versões antigas (sem --background) e repara a que aponta para
     /// um .exe que não existe mais (programa movido de pasta): passa a apontar para este.
     /// </summary>

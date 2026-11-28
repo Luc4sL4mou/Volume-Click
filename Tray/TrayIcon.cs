@@ -10,10 +10,13 @@ public sealed class TrayIcon : IDisposable
     private readonly ToolStripMenuItem _toggle;
     private readonly ToolStripMenuItem _autoStart;
 
-    public TrayIcon(bool enabled, Action<bool> onToggle, Action onSettings, Action onExit)
+    public TrayIcon(bool enabled, Action<bool> onToggle, Action onMixer, Action onSettings, Action onExit)
     {
         _toggle = new ToolStripMenuItem();
         _toggle.Click += (_, _) => onToggle(!_toggle.Checked);
+
+        var mixer = new ToolStripMenuItem("Mixer de volume");
+        mixer.Click += (_, _) => onMixer();
 
         var settings = new ToolStripMenuItem("Configurações");
         settings.Click += (_, _) => onSettings();
@@ -30,7 +33,7 @@ public sealed class TrayIcon : IDisposable
         exit.Click += (_, _) => onExit();
 
         var menu = new ContextMenuStrip();
-        menu.Items.AddRange(new ToolStripItem[] { _toggle, settings, _autoStart, new ToolStripSeparator(), exit });
+        menu.Items.AddRange(new ToolStripItem[] { _toggle, mixer, settings, _autoStart, new ToolStripSeparator(), exit });
         // Relê o registro ao abrir o menu, caso tenha mudado por fora.
         menu.Opening += (_, _) => _autoStart.Checked = AutoStart.IsEnabled();
 
@@ -40,7 +43,7 @@ public sealed class TrayIcon : IDisposable
             ContextMenuStrip = menu,
             Visible = true,
         };
-        _icon.DoubleClick += (_, _) => onSettings();
+        _icon.MouseUp += (_, e) => { if (e.Button == MouseButtons.Left) onMixer(); };
 
         SetEnabled(enabled);
     }

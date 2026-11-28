@@ -3,7 +3,9 @@ using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Windows;
+using VolumeClick.Audio;
 using VolumeClick.Input;
+using VolumeClick.Mixer;
 using VolumeClick.Native;
 using VolumeClick.Overlay;
 using VolumeClick.Services;
@@ -28,6 +30,10 @@ public partial class App : Application
     private OverlayWindow? _overlay;
     private TrayIcon? _tray;
     private SettingsWindow? _settingsWindow;
+    private RouteStore? _routes;
+    private RouteWatcher? _watcher;
+    private FlyoutWindow? _flyout;
+    private bool _keepFlyoutOpen;
 
     // Trocada por inteiro ao salvar; o hook só lê a referência (seguro entre threads).
     private volatile AppSettings _settings = new();
@@ -37,6 +43,15 @@ public partial class App : Application
         base.OnStartup(e);
 
         bool background = HasArg(e, "background"); // usado pelo "Iniciar com o Windows": abre só na bandeja
+
+        if (HasArg(e, "selftest")) { Shutdown(SelfTest.Run()); return; }
+
+        // Opções de teste do mixer: --show abre ao iniciar; --keep-open não fecha ao perder o foco;
+        // --theme=light|dark ignora o tema do sistema.
+        bool show = HasArg(e, "show");
+        _keepFlyoutOpen = HasArg(e, "keep-open");
+        if (HasArg(e, "theme=light")) SystemTheme.Override = true;
+        if (HasArg(e, "theme=dark")) SystemTheme.Override = false;
 
         // Diagnóstico: "VolumeClick.exe console" abre um console mostrando a entrada detectada.
         if (HasArg(e, "console"))
@@ -58,7 +73,13 @@ public partial class App : Application
         Log.Write($"Volume Click iniciado{(background ? " (com o Windows, na bandeja)" : "")}.");
         StartShowListener();
 
-        try { AutoStart.UpgradeIfNeeded(); } catch { /* sem permissão no registro: ignora */ }
+        try { AutoStart.AdoptAudioRouter(); AutoStart.UpgradeIfNeeded(); } catch { /* sem permissão no registro: ignora */ }
+        try
+        {
+            if (RouteStore.ImportLegacy(RouteStore.LegacyPath, RouteStore.DefaultPath))
+                Log.Write("[mixer] saídas por aplicativo importadas do AudioRouter.");
+        }
+        catch (Exception ex) { Log.Write($"[mixer] não consegui importar as rotas do AudioRouter: {ex.Message}"); }
 
         _settings = SettingsStore.Load();
 
@@ -89,13 +110,20 @@ public partial class App : Application
         _tray = new TrayIcon(
             enabled: true,
             onToggle: SetEnabled,
+            onMixer: () => Flyout.Toggle(),
             onSettings: OpenSettings,
             onExit: Shutdown);
 
         Console.WriteLine($"Volume Click rodando. Volume atual: {_volume.GetVolume()}%");
 
+        // Reaplica as saídas salvas ao iniciar e sempre que um dispositivo conectar/desconectar.
+        _routes = new RouteStore();
+        _watcher = new RouteWatcher(_routes);
+        _watcher.Start();
+
         // Abriu o programa "de propósito" (atalho/.exe): mostra a janela. Iniciando com o Windows: fica só na bandeja.
-        if (!background) OpenSettings();
+        if (show) Flyout.ShowFlyout();
+        else if (!background) OpenSettings();
     }
 
     private static bool HasArg(StartupEventArgs e, string name) =>
@@ -226,6 +254,9 @@ public partial class App : Application
         _tray!.SetEnabled(enabled);
     }
 
+    // Criado só no primeiro uso.
+    private FlyoutWindow Flyout => _flyout ??= new FlyoutWindow(_routes!) { KeepOpen = _keepFlyoutOpen };
+
     private void OpenSettings()
     {
         if (_settingsWindow != null) { _settingsWindow.BringToFront(); return; } // já aberta
@@ -262,8 +293,9 @@ public partial class App : Application
         try { _singleInstance?.ReleaseMutex(); } catch { }
         _singleInstance?.Dispose();
 
+        _flyout?.Dispose(); // na thread da UI: para os timers do mixer
         // O serviço de áudio do Windows pode demorar a responder; isso nunca pode prender o processo aberto.
-        if (_volume != null && !Task.Run(_volume.Dispose).Wait(1500))
+        if (_volume != null && !Task.Run(() => { _watcher?.Dispose(); _volume.Dispose(); }).Wait(1500))
             Log.Write("[app] o áudio do Windows não respondeu ao encerrar; saindo mesmo assim.");
 
         _overlay?.Close();
