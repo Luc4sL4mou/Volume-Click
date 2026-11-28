@@ -5,12 +5,12 @@
 <h1 align="center">Volume Click</h1>
 
 <p align="center">
-  <b>Controle o volume do Windows de qualquer janela, com um clique nos botões laterais do mouse<br>ou com um atalho de teclado.</b>
+  <b>Controle o volume do Windows de qualquer janela, com um clique nos botões laterais do mouse<br>ou com um atalho de teclado.<br>E escolha o volume e a saída de áudio de cada aplicativo.</b>
 </p>
 
 <p align="center">
   <img alt="Windows 11" src="https://img.shields.io/badge/Windows-11-0078D4?logo=windows&logoColor=white">
-  <img alt=".NET 8" src="https://img.shields.io/badge/.NET-8-512BD4?logo=dotnet&logoColor=white">
+  <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white">
   <img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-green">
 </p>
 
@@ -18,8 +18,23 @@
   <img src="docs/demo-mouse.gif" width="640" alt="Demonstração: botões laterais do mouse aumentando e diminuindo o volume, com o overlay aparecendo">
 </p>
 
-> As animações deste README são **demonstrações** renderizadas com o mesmo desenho do overlay do app
+> As animações do overlay (mouse e teclado) são **demonstrações** renderizadas com o mesmo desenho do app
 > (cores, cantos, ícone, barra e número). Não são gravações de tela.
+
+## Novidades da versão 1.1.0
+
+O **AudioRouter** agora faz parte do Volume Click: um só programa e um só ícone na bandeja.
+
+| Novidade | Onde |
+|---|---|
+| **Mixer por aplicativo**: volume, mudo e medidor de pico de cada app | clique esquerdo no ícone da bandeja |
+| **Saída de áudio por aplicativo**, lembrada e reaplicada sozinha | seletor em cada linha do mixer |
+| **Troca rápida da saída padrão** do Windows | topo do mixer |
+| **Importação do AudioRouter**: saídas salvas e "Iniciar com o Windows" | automática, na primeira execução |
+
+<p align="center">
+  <a href="#mixer-por-aplicativo"><img src="docs/demo-flyout.gif" alt="Mixer do Volume Click com medidores de pico em tempo real" width="360"></a>
+</p>
 
 ---
 
@@ -45,6 +60,36 @@ Os atalhos de mouse e de teclado ficam ativos ao mesmo tempo, e você pode troc�
   <img src="docs/demo-keyboard.gif" width="640" alt="Demonstração: Ctrl + e Ctrl − controlando o volume">
 </p>
 
+## Mixer por aplicativo
+
+**Clique esquerdo** no ícone da bandeja abre o mixer (o antigo **AudioRouter**, agora parte do Volume Click):
+
+- Saída padrão (troca rápida), volume mestre e mudo.
+- Uma linha por app com áudio: volume, mudo, medidor de pico em tempo real e **dispositivo de saída próprio**
+  (por exemplo, o navegador nas caixas e o jogo no headset).
+- As saídas escolhidas são salvas por executável e reaplicadas ao abrir o app, quando o app começa a tocar e
+  quando um dispositivo conecta ou desconecta. Fecha com Esc ou clicando fora. Segue o tema do Windows.
+
+O mixer segue o tema do Windows, escuro ou claro:
+
+<p align="center">
+  <img src="docs/screenshot-escuro.png" alt="Mixer no tema escuro" width="320">
+  &nbsp;&nbsp;
+  <img src="docs/screenshot-claro.png" alt="Mixer no tema claro" width="320">
+</p>
+
+**Vindo do AudioRouter:** feche-o antes de abrir o Volume Click. Na primeira execução as saídas salvas são copiadas
+e o "Iniciar com o Windows" dele passa para o Volume Click. Depois pode apagar o executável e o atalho antigos.
+
+**Limitações do mixer:**
+
+- A saída por app e a troca da saída padrão usam interfaces internas do Windows, que podem mudar em versões futuras.
+- Para um app com saída salva, o Volume Click manda: se você mudar em *Configurações > Som*, ele desfaz em até 3 s.
+  Para parar de forçar, escolha **Padrão do sistema** na linha do app.
+- Só aparecem apps que já tocaram algum som; "Sons do sistema" e microfones não são tratados.
+- Alguns apps precisam pausar e tocar de novo para migrar de dispositivo.
+- O "Ativado/Pausado" da bandeja vale só para os atalhos; as saídas salvas continuam aplicadas.
+
 ## Recursos
 
 - **Funciona em qualquer janela:** o controle é global e não depende de qual programa está em foco.
@@ -57,7 +102,8 @@ Os atalhos de mouse e de teclado ficam ativos ao mesmo tempo, e você pode troc�
   fade-out e reaparece na hora se você mexer de novo. Em 0% mostra o ícone de mudo.
 - **Não rouba o foco e não é clicável:** o jogo ou o navegador continuam em foco e o mouse atravessa a janelinha.
 - **Volume mestre do dispositivo de saída padrão**, acompanhando a troca de dispositivo (caixas, fones, HDMI...).
-- **Roda em segundo plano**, sem janela principal, com ícone na bandeja: Ativado/Pausado, Configurações,
+- **Mixer por aplicativo** com volume, mudo, medidor de pico e saída de áudio própria (veja acima).
+- **Roda em segundo plano**, sem janela principal, com ícone na bandeja: Ativado/Pausado, Mixer de volume, Configurações,
   Iniciar com o Windows e Sair. Abrir o programa de novo traz a janela de Configurações.
 - **Tema escuro (padrão) ou claro** na janela de Configurações, incluindo a barra de título. A troca aparece na hora
   como prévia e fica gravada ao Salvar.
@@ -94,7 +140,7 @@ flowchart LR
 > O executável não é assinado digitalmente, então o Windows SmartScreen pode avisar na primeira execução
 > (*Mais informações*, depois *Executar assim mesmo*). Se preferir, compile você mesmo (veja abaixo).
 
-Desenvolvido e testado no **Windows 11**.
+Desenvolvido e testado no **Windows 11**. O fundo acrílico do mixer exige o build 22621 ou superior.
 
 ## Uso
 
@@ -103,7 +149,8 @@ Clique com o botão direito no ícone da bandeja:
 | Item | O que faz |
 |---|---|
 | **Ativado / Pausado** | liga ou desliga o controle (pausado, os botões e as teclas voltam ao normal) |
-| **Configurações** | abre a janela abaixo (também abre com duplo clique no ícone ou ao abrir o programa de novo) |
+| **Mixer de volume** | o mesmo do clique esquerdo no ícone |
+| **Configurações** | abre a janela abaixo (também abre ao abrir o programa de novo) |
 | **Iniciar com o Windows** | marca ou desmarca a inicialização automática (sobe só na bandeja). Se você mover o `.exe` de pasta, a entrada é corrigida sozinha na próxima vez que o app abrir |
 | **Sair** | encerra o app e libera os hooks |
 
@@ -154,15 +201,18 @@ Soluções:
 | `RepeatDelayMs` | `400` | só no arquivo |
 | `RepeatIntervalMs` | `80` | só no arquivo |
 
+As saídas por aplicativo ficam em `%AppData%\VolumeClick\routes.json`.
+
 Reabra o app depois de editar o arquivo à mão. Valores inválidos ou atalhos repetidos voltam ao padrão.
 
 ## Compilar do código-fonte
 
-Requisito: [.NET SDK](https://dotnet.microsoft.com/download) 8 ou mais novo.
+Requisito: [.NET SDK](https://dotnet.microsoft.com/download) 10 ou mais novo.
 
 ```powershell
 dotnet run                  # compila e executa (ícone na bandeja)
 dotnet run -- console       # igual, mas abre um console mostrando cada atalho detectado e o volume
+dotnet run -- selftest      # autoteste da importação do AudioRouter (código de saída 0 = ok)
 .\publish.ps1               # gera o VolumeClick.exe (arquivo único, autossuficiente) na raiz e o atalho na área de trabalho
 ```
 
@@ -171,7 +221,7 @@ O que o `publish.ps1` executa:
 ```powershell
 dotnet publish -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-  -p:EnableCompressionInSingleFile=true -o publish
+  -o publish
 ```
 
 Depois copia `publish\VolumeClick.exe` para a raiz do projeto e cria o atalho **Volume Click** na área de trabalho
@@ -202,8 +252,11 @@ dispositivo de áudio, reinstalação de hooks e erros). Ele **nunca** registra 
 ## Estrutura do projeto
 
 ```
-VolumeClick.csproj          projeto (.NET 8, WPF, NAudio)
+VolumeClick.csproj          projeto (.NET 10, WPF, NAudio)
 app.manifest                DPI por monitor (PerMonitorV2)
+Audio/                      mixer: sessões de áudio, saída por app e routes.json
+Mixer/                      mixer: janela aberta pelo ícone da bandeja
+SelfTest.cs                 autoteste ("selftest")
 App.xaml(.cs)               ponto de entrada: instância única, liga todas as peças
 Input/InputTrigger.cs       "o que o usuário aperta": botão, roda ou tecla (+ modificadores), em texto/JSON
 Native/InputHook.cs         hooks globais de mouse e teclado (thread própria, bloqueio, modo captura)

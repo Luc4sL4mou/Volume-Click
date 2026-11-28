@@ -9,7 +9,7 @@ Get-Process VolumeClick -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 500
 
 dotnet publish (Join-Path $root 'VolumeClick.csproj') -c Release -r win-x64 --self-contained true `
-    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
     -o $out
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish falhou.' }
 
